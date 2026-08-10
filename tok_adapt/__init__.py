@@ -10,7 +10,7 @@ from tok_adapt.initialization import EmbeddingInitializer
 from tok_adapt.metrics import FertilityEvaluator
 from tok_adapt.pruning import VocabularyPruner
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "VocabularyExpander",

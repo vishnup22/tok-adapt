@@ -9,20 +9,10 @@ import click
 from rich.console import Console
 from rich.table import Table
 
-from tok_adapt.dedup import CorpusPreprocessor
-from tok_adapt.evaluation.downstream import evaluate_multiple_choice, score_translations
-from tok_adapt.evaluation.perplexity import compute_perplexity
 from tok_adapt.expansion import VocabularyExpander
-from tok_adapt.export.gguf_export import export_to_gguf
-from tok_adapt.export.onnx_export import export_to_onnx
-from tok_adapt.export.vllm_serve import serve_with_vllm
 from tok_adapt.initialization import EmbeddingInitializer
 from tok_adapt.metrics import FertilityEvaluator
-from tok_adapt.pipeline import load_pipeline_config, run_pipeline
 from tok_adapt.pruning import VocabularyPruner
-from tok_adapt.training.cpt import ContinuedPretrainer
-from tok_adapt.training.dpo import PreferenceAligner
-from tok_adapt.training.sft import SupervisedFineTuner
 from tok_adapt.utils import (
     load_model,
     load_model_and_tokenizer,
@@ -180,6 +170,8 @@ def benchmark(base_tokenizer: str, adapted_tokenizer: str, text_file: str) -> No
 @click.option("--corpus-a-max-bytes", default=30_000_000, type=int, show_default=True)
 def dedup(input_paths: tuple, output: str, languages: str, corpus_a_max_bytes: int) -> None:
     """Phase 1: deduplicate, language-filter, and split raw corpora into Corpus A / Corpus B."""
+    from tok_adapt.dedup import CorpusPreprocessor
+
     langs = languages.split(",") if languages else None
     preprocessor = CorpusPreprocessor(languages=langs)
     with console.status("[bold green]Deduplicating and filtering corpus..."):
@@ -221,6 +213,8 @@ def train_cpt(
     learning_rate: float,
 ) -> None:
     """Phase 4a: continued pre-training (CPT) with LoRA/QLoRA + unfrozen embeddings."""
+    from tok_adapt.training.cpt import ContinuedPretrainer
+
     with console.status("[bold green]Loading model and tokenizer..."):
         base_model, tokenizer = load_model_and_tokenizer(model)
     pretrainer = ContinuedPretrainer(base_model, tokenizer, use_lora=use_lora)
@@ -258,6 +252,8 @@ def train_sft(
     learning_rate: float,
 ) -> None:
     """Phase 4b: supervised fine-tuning (SFT) on instruction/translation-pair data."""
+    from tok_adapt.training.sft import SupervisedFineTuner
+
     with console.status("[bold green]Loading model and tokenizer..."):
         base_model, tokenizer = load_model_and_tokenizer(model)
     tuner = SupervisedFineTuner(base_model, tokenizer, use_lora=use_lora)
@@ -295,6 +291,8 @@ def train_dpo(
     per_device_train_batch_size: int,
     learning_rate: float,
 ) -> None:
+    from tok_adapt.training.dpo import PreferenceAligner
+
     """Phase 4c: DPO preference alignment."""
     with console.status("[bold green]Loading model and tokenizer..."):
         base_model, tokenizer = load_model_and_tokenizer(model)
@@ -318,6 +316,8 @@ def train_dpo(
 @click.option("--base-model", default=None, help="Optional base model to compare against.")
 def evaluate_perplexity(model: str, text_file: str, base_model: str) -> None:
     """Phase 5: held-out perplexity, optionally compared against a base model."""
+    from tok_adapt.evaluation.perplexity import compute_perplexity
+
     lines = [ln.strip() for ln in Path(text_file).read_text(encoding="utf-8").splitlines() if ln.strip()]
     if not lines:
         raise click.ClickException(f"No non-empty lines found in {text_file}")
@@ -351,6 +351,8 @@ def evaluate_perplexity(model: str, text_file: str, base_model: str) -> None:
 @click.option("--mcq", default=None, help="JSONL file of {question, choices, answer_index} for multiple-choice accuracy.")
 def evaluate_downstream(model: str, translations: str, mcq: str) -> None:
     """Phase 5: downstream accuracy -- BLEU/chrF++ and/or multiple-choice accuracy."""
+    from tok_adapt.evaluation.downstream import evaluate_multiple_choice, score_translations
+
     if not translations and not mcq:
         raise click.ClickException("Provide at least one of --translations or --mcq.")
 
@@ -394,6 +396,8 @@ def evaluate_downstream(model: str, translations: str, mcq: str) -> None:
 )
 def export_gguf(model: str, output: str, outtype: str, llama_cpp_dir: str, pre_tokenizer_hint: str) -> None:
     """Phase 6: convert a checkpoint to GGUF for llama.cpp-based edge deployment."""
+    from tok_adapt.export.gguf_export import export_to_gguf
+
     with console.status("[bold green]Converting to GGUF (fetching llama.cpp tooling on first use)..."):
         result = export_to_gguf(
             model, output, outtype=outtype, llama_cpp_dir=llama_cpp_dir, pre_tokenizer_hint=pre_tokenizer_hint
@@ -407,6 +411,8 @@ def export_gguf(model: str, output: str, outtype: str, llama_cpp_dir: str, pre_t
 @click.option("--task", default="text-generation-with-past", show_default=True)
 def export_onnx(model: str, output: str, task: str) -> None:
     """Phase 6: export a checkpoint to ONNX for portable/accelerated inference."""
+    from tok_adapt.export.onnx_export import export_to_onnx
+
     with console.status("[bold green]Exporting to ONNX..."):
         result = export_to_onnx(model, output, task=task)
     console.print(f"[bold cyan]Done.[/bold cyan] ONNX graph written to {result}")
@@ -418,6 +424,8 @@ def export_onnx(model: str, output: str, task: str) -> None:
 @click.option("--port", default=8000, type=int, show_default=True)
 def serve_vllm_cmd(model: str, host: str, port: int) -> None:
     """Phase 6: launch an OpenAI-compatible vLLM server (Linux/WSL only -- see tok_adapt.export.vllm_serve)."""
+    from tok_adapt.export.vllm_serve import serve_with_vllm
+
     process = serve_with_vllm(model, host=host, port=port)
     console.print(f"[bold cyan]vLLM server started[/bold cyan] (pid {process.pid}) on {host}:{port}. Press Ctrl+C to stop.")
     try:
@@ -430,6 +438,8 @@ def serve_vllm_cmd(model: str, host: str, port: int) -> None:
 @click.option("--config", "config_path", required=True, help="Path to a pipeline YAML config.")
 def pipeline(config_path: str) -> None:
     """Run the full pipeline (dedup -> expand -> CPT -> SFT -> DPO -> eval -> export) from a YAML config."""
+    from tok_adapt.pipeline import load_pipeline_config, run_pipeline
+
     cfg = load_pipeline_config(config_path)
     with console.status("[bold green]Running pipeline..."):
         summary = run_pipeline(cfg)
