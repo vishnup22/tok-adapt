@@ -1,0 +1,25 @@
+# accelerate config for the 4x A100 40GB box, DDP (not FSDP -- a 1-2B
+# param model with LoRA fits comfortably per-GPU, no sharding needed).
+#
+# mixed_precision is deliberately 'no': tok_adapt.training.{cpt,sft,dpo}
+# each hardcode their own TrainingArguments(bf16=False, fp16=<cuda
+# available>) -- see the "Fix SFT/DPO CI failure" commit in this repo's
+# history. Setting mixed_precision here too would just be a second,
+# redundant precision declaration; 'no' lets each stage's own
+# TrainingArguments be the single source of truth for precision instead
+# of layering the launcher's default on top of it.
+#
+# Only wrap train-cpt/train-sft/train-dpo with this config, e.g.:
+#   accelerate launch --config_file cluster_run/accelerate_config.yaml \
+#       -m tok_adapt.cli train-cpt --model ... --corpus ... --output ...
+# Do NOT wrap `tok-adapt pipeline` or the dedup/expand/evaluate/export
+# commands with this -- see cluster_run/README.md's "Why not just
+# `accelerate launch tok-adapt pipeline`" section.
+
+compute_environment: LOCAL_MACHINE
+distributed_type: MULTI_GPU
+num_machines: 1
+num_processes: 4
+mixed_precision: 'no'
+main_process_port: 29500
+same_network: true

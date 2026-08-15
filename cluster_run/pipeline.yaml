@@ -1,0 +1,44 @@
+# Covers ONLY the two single-process, non-distributed stages (dedup +
+# expand -- which internally also does align-embeddings, see
+# tok_adapt/pipeline.py's "expand" stage). Run via plain `tok-adapt
+# pipeline --config cluster_run/pipeline.yaml`, no accelerate launch.
+#
+# cpt/sft/dpo/evaluate/export are deliberately left disabled here and run
+# as separate, individually-invoked CLI commands from 05_run_all.sh
+# instead (train-* wrapped in `accelerate launch`, evaluate/export with
+# `--device auto`) -- see cluster_run/README.md's "Why not just
+# `accelerate launch tok-adapt pipeline`" section for why running the
+# whole pipeline as one multi-process job would be wrong.
+
+model: meta-llama/Llama-3.2-1B
+output_root: cluster_run/output
+
+dedup:
+  enabled: true
+  input_paths:
+    - cluster_run/data/raw/train
+  # 10-language filter, langdetect codes (see cluster_run/lang_map.py).
+  # This is a real correctness check, not just a filter: source files are
+  # already single-language (one per Wikipedia dump), so any line dropped
+  # here for a *different* reason than "too short" reveals either
+  # langdetect misclassification or unexpected code-switching in the
+  # source dump -- both worth seeing in dedup's language_counts report.
+  languages: [en, zh-cn, hi, es, fr, ar, bn, pt, ru, ur]
+  corpus_a_max_bytes: 30000000
+
+expand:
+  enabled: true
+  # corpus_path omitted -> defaults to dedup's corpus_a.txt
+  add_vocab_size: 16000
+  algorithm: bpe
+
+cpt:
+  enabled: false
+sft:
+  enabled: false
+dpo:
+  enabled: false
+evaluate:
+  enabled: false
+export:
+  enabled: false

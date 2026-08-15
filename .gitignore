@@ -41,3 +41,9 @@ Thumbs.db
 # project skill shipped with this repo)
 .claude/*.lock
 .claude/scheduled_tasks.lock
+
+# Cluster run: generated data/models/logs, not source (keep the scripts,
+# configs, and README in cluster_run/ itself tracked)
+cluster_run/data/
+cluster_run/output/
+cluster_run/artifacts/
