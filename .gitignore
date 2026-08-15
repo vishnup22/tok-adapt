@@ -36,3 +36,8 @@ pipeline_out/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Claude Code runtime state (keep .claude/skills/ tracked -- that's the
+# project skill shipped with this repo)
+.claude/*.lock
+.claude/scheduled_tasks.lock

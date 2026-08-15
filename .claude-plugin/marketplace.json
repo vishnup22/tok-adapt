@@ -1,0 +1,21 @@
+{
+  "name": "tok-adapt",
+  "owner": {
+    "name": "tok-adapt contributors",
+    "url": "https://github.com/vishnup22/tok-adapt"
+  },
+  "description": "Self-hosted marketplace for the tok-adapt Claude Code plugin.",
+  "plugins": [
+    {
+      "name": "tok-adapt",
+      "displayName": "tok-adapt",
+      "description": "Drive tok-adapt's tokenizer/embedding adaptation and dedup/CPT/SFT/DPO/export pipeline from Claude Code.",
+      "source": "./",
+      "category": "Machine Learning",
+      "tags": ["nlp", "tokenizer", "huggingface", "cross-lingual", "llm"],
+      "homepage": "https://github.com/vishnup22/tok-adapt",
+      "repository": "https://github.com/vishnup22/tok-adapt",
+      "license": "Apache-2.0"
+    }
+  ]
+}

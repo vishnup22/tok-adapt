@@ -18,6 +18,39 @@ cross-lingual fine-tuning and domain adaptation — plus an end-to-end
 pipeline (data prep → vocabulary adaptation → CPT/SFT/DPO → evaluation →
 quantized export) built on top of it.
 
+## Quickstart (under a minute)
+
+The bundled example downloads small public Hugging Face checkpoints on its
+first run, expands a tokenizer, aligns its embeddings, and prints a fertility
+comparison:
+
+```bash
+git clone https://github.com/vishnup22/tok-adapt.git
+cd tok-adapt
+python -m venv .venv
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -e ".[dev]"
+python examples/quickstart.py
+```
+
+To adapt GPT-2 using the included Hindi/Telugu sample corpus:
+
+```bash
+tok-adapt expand --model gpt2 --corpus ./examples/domain_corpus.txt --add-vocab-size 800 --output ./expanded-model
+
+tok-adapt benchmark --base-tokenizer gpt2 --adapted-tokenizer ./expanded-model --text-file ./examples/domain_corpus.txt
+```
+
+On a local Windows verification run, this example added 190 tokens
+(50,257 to 50,447) and reduced the sample from 532 to 81 tokens (**84.77%**).
+This is an in-sample smoke-test result, not a claim about generalisation;
+evaluate on held-out text before choosing a vocabulary for training.
+
+For Windows PowerShell, either put each command on one line or use the
+PowerShell backtick character for line continuation instead of `\`.
+
+
 ## Pipeline
 
 ```
@@ -176,6 +209,24 @@ tok-adapt serve-vllm --model ./dpo-model --port 8000   # Linux/WSL only
 tok-adapt pipeline --config ./pipeline.yaml
 ```
 
+### Using this with Claude Code
+
+This repo ships a [Claude Code](https://claude.com/product/claude-code)
+skill that knows the full CLI surface above, so you can drive it in plain
+English instead of memorizing flags.
+
+- **Cloned this repo?** Nothing to install — `.claude/skills/tok-adapt/`
+  loads automatically the moment you open the folder in Claude Code.
+- **Haven't cloned it?** Install it as a plugin from anywhere:
+  ```
+  /plugin marketplace add vishnup22/tok-adapt
+  /plugin install tok-adapt@tok-adapt
+  ```
+
+Either way you get `/tok-adapt`, plus Claude auto-invoking it whenever you
+ask it to expand/prune a tokenizer, adapt a model to a new language, or run
+the dedup → CPT/SFT/DPO → eval → export pipeline.
+
 ### Running the pipeline
 
 `tok-adapt pipeline --config pipeline.yaml` chains whichever phases you
@@ -295,7 +346,7 @@ pytest tests/ -v --color=yes
 pip install -e ".[pipeline]"
 ```
 
-35 tests, all passing as of the last run in this environment. Tests use tiny
+36 tests passed in the latest local verification run (Windows, Python 3.14). Tests use tiny
 public checkpoints (`gpt2` tokenizer, `hf-internal-testing/tiny-random-gpt2`
 model) and are skipped automatically if network access to the Hugging Face
 Hub — or, for GGUF export, `git` — is unavailable. Coverage includes the

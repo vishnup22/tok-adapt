@@ -1,0 +1,25 @@
+{
+  "name": "tok-adapt",
+  "displayName": "tok-adapt",
+  "version": "0.2.0",
+  "description": "Adapt Hugging Face tokenizers & embeddings for cross-lingual/domain fine-tuning, plus an end-to-end dedup/CPT/SFT/DPO/export pipeline.",
+  "author": {
+    "name": "tok-adapt contributors",
+    "url": "https://github.com/vishnup22/tok-adapt"
+  },
+  "homepage": "https://github.com/vishnup22/tok-adapt",
+  "repository": "https://github.com/vishnup22/tok-adapt",
+  "license": "Apache-2.0",
+  "keywords": [
+    "nlp",
+    "tokenizer",
+    "huggingface",
+    "transformers",
+    "cross-lingual",
+    "vocabulary-expansion",
+    "embedding-initialization",
+    "llm",
+    "fine-tuning"
+  ],
+  "skills": "./skills"
+}
