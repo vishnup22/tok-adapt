@@ -38,13 +38,24 @@ def load_tokenizer(path_or_id: str) -> PreTrainedTokenizerFast:
 
 
 def load_model(
-    path_or_id: str, dtype: Optional[torch.dtype] = None
+    path_or_id: str, dtype: Optional[torch.dtype] = None, device: Optional[str] = None
 ) -> PreTrainedModel:
     """Loads a causal language model from a local path or hub id.
 
     Args:
         path_or_id: Local directory path or Hugging Face Hub model id.
         dtype: Optional torch dtype to load the model weights in.
+        device: Optional device (e.g. ``"cuda"``, ``"cpu"``) to move the
+            model to after loading. Defaults to ``None``, which leaves the
+            model wherever ``from_pretrained`` puts it (CPU, unless
+            ``dtype``/environment says otherwise) -- this is deliberate:
+            the CPT/SFT/DPO training path loads models this way too, and
+            must NOT be pinned to a single device here, since under
+            ``accelerate launch`` each distributed process needs to place
+            the model itself (via its own ``local_rank``) once the
+            Trainer/Accelerator takes over. Only pass ``device`` explicitly
+            for single-process, non-distributed use (inference, embedding
+            resize, evaluation).
 
     Returns:
         A ``PreTrainedModel`` instance in eval-ready state.
@@ -53,14 +64,20 @@ def load_model(
     if dtype is not None:
         kwargs["torch_dtype"] = dtype
     model = AutoModelForCausalLM.from_pretrained(path_or_id, **kwargs)
+    if device is not None:
+        model = model.to(device)
     return model
 
 
 def load_model_and_tokenizer(
-    path_or_id: str, dtype: Optional[torch.dtype] = None
+    path_or_id: str, dtype: Optional[torch.dtype] = None, device: Optional[str] = None
 ) -> Tuple[PreTrainedModel, PreTrainedTokenizerFast]:
-    """Convenience loader returning ``(model, tokenizer)`` for the same source."""
-    return load_model(path_or_id, dtype=dtype), load_tokenizer(path_or_id)
+    """Convenience loader returning ``(model, tokenizer)`` for the same source.
+
+    See :func:`load_model` for why ``device`` defaults to ``None`` (no-op)
+    rather than auto-detecting CUDA.
+    """
+    return load_model(path_or_id, dtype=dtype, device=device), load_tokenizer(path_or_id)
 
 
 def ensure_pad_token(tokenizer: PreTrainedTokenizerFast) -> PreTrainedTokenizerFast:

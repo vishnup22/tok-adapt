@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import click
+import torch
 from rich.console import Console
 from rich.table import Table
 
@@ -22,6 +23,25 @@ from tok_adapt.utils import (
 
 console = Console()
 
+# Shared --device option for the single-process, non-distributed commands
+# (expand/align-embeddings/prune/evaluate-*). NOT applied to train-cpt/
+# train-sft/train-dpo: those go through HF Trainer/TRL, which must own
+# device placement itself (e.g. per-rank placement under `accelerate
+# launch`) -- pinning a device here would break multi-GPU DDP for them.
+# See tok_adapt.utils.load_model's docstring for the full rationale.
+device_option = click.option(
+    "--device",
+    default="auto",
+    show_default=True,
+    help="Device to run on: 'auto' (cuda if available, else cpu), 'cuda', or 'cpu'.",
+)
+
+
+def _resolve_device(device: str) -> str:
+    if device == "auto":
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    return device
+
 
 @click.group()
 @click.version_option(package_name="tok-adapt")
@@ -35,10 +55,12 @@ def cli() -> None:
 @click.option("--add-vocab-size", required=True, type=int, help="Vocabulary size of the sub-tokenizer to train.")
 @click.option("--algorithm", default="bpe", type=click.Choice(["bpe", "unigram"]), show_default=True)
 @click.option("--output", required=True, help="Output directory for the expanded model + tokenizer.")
-def expand(model: str, corpus: str, add_vocab_size: int, algorithm: str, output: str) -> None:
+@device_option
+def expand(model: str, corpus: str, add_vocab_size: int, algorithm: str, output: str, device: str) -> None:
     """Train a sub-tokenizer on CORPUS and merge new tokens into MODEL's tokenizer."""
+    resolved_device = _resolve_device(device)
     with console.status("[bold green]Loading base model and tokenizer..."):
-        base_model, base_tokenizer = load_model_and_tokenizer(model)
+        base_model, base_tokenizer = load_model_and_tokenizer(model, device=resolved_device)
     console.log(f"Base vocab size: {len(base_tokenizer)}")
 
     expander = VocabularyExpander(base_tokenizer)
@@ -64,10 +86,12 @@ def expand(model: str, corpus: str, add_vocab_size: int, algorithm: str, output:
 @click.option("--tokenizer", "tokenizer_path", required=True, help="Path to the already-expanded tokenizer.")
 @click.option("--strategy", default="subword_mean", type=click.Choice(["subword_mean"]), show_default=True)
 @click.option("--output", required=True, help="Output directory for the resized model + tokenizer.")
-def align_embeddings(model: str, tokenizer_path: str, strategy: str, output: str) -> None:
+@device_option
+def align_embeddings(model: str, tokenizer_path: str, strategy: str, output: str, device: str) -> None:
     """Resize MODEL's embeddings to match an already-expanded TOKENIZER."""
+    resolved_device = _resolve_device(device)
     with console.status("[bold green]Loading model and original tokenizer..."):
-        base_model = load_model(model)
+        base_model = load_model(model, device=resolved_device)
         original_tokenizer = load_tokenizer(model)
     with console.status("[bold green]Loading expanded tokenizer..."):
         new_tokenizer = load_tokenizer(tokenizer_path)
@@ -88,10 +112,12 @@ def align_embeddings(model: str, tokenizer_path: str, strategy: str, output: str
 @click.option("--min-frequency", default=1, type=int, show_default=True)
 @click.option("--keep-special-tokens/--no-keep-special-tokens", default=True, show_default=True)
 @click.option("--output", required=True, help="Output directory for the pruned model + tokenizer.")
-def prune(model: str, corpus: str, min_frequency: int, keep_special_tokens: bool, output: str) -> None:
+@device_option
+def prune(model: str, corpus: str, min_frequency: int, keep_special_tokens: bool, output: str, device: str) -> None:
     """Prune unused vocabulary from MODEL based on token frequency in CORPUS."""
+    resolved_device = _resolve_device(device)
     with console.status("[bold green]Loading model and tokenizer..."):
-        base_model, base_tokenizer = load_model_and_tokenizer(model)
+        base_model, base_tokenizer = load_model_and_tokenizer(model, device=resolved_device)
     console.log(f"Original vocab size: {len(base_tokenizer)}")
 
     pruner = VocabularyPruner(base_model, base_tokenizer)
@@ -314,16 +340,18 @@ def train_dpo(
 @click.option("--model", required=True, help="Path or Hub id of the model to evaluate.")
 @click.option("--text-file", required=True, help="Held-out text file, evaluated line-by-line.")
 @click.option("--base-model", default=None, help="Optional base model to compare against.")
-def evaluate_perplexity(model: str, text_file: str, base_model: str) -> None:
+@device_option
+def evaluate_perplexity(model: str, text_file: str, base_model: str, device: str) -> None:
     """Phase 5: held-out perplexity, optionally compared against a base model."""
     from tok_adapt.evaluation.perplexity import compute_perplexity
 
+    resolved_device = _resolve_device(device)
     lines = [ln.strip() for ln in Path(text_file).read_text(encoding="utf-8").splitlines() if ln.strip()]
     if not lines:
         raise click.ClickException(f"No non-empty lines found in {text_file}")
 
     with console.status("[bold green]Loading model..."):
-        eval_model, eval_tokenizer = load_model_and_tokenizer(model)
+        eval_model, eval_tokenizer = load_model_and_tokenizer(model, device=resolved_device)
     with console.status("[bold green]Computing perplexity..."):
         result = compute_perplexity(eval_model, eval_tokenizer, lines)
 
@@ -336,7 +364,7 @@ def evaluate_perplexity(model: str, text_file: str, base_model: str) -> None:
 
     if base_model:
         with console.status("[bold green]Loading base model for comparison..."):
-            base_m, base_t = load_model_and_tokenizer(base_model)
+            base_m, base_t = load_model_and_tokenizer(base_model, device=resolved_device)
         with console.status("[bold green]Computing base perplexity..."):
             base_result = compute_perplexity(base_m, base_t, lines)
         table.add_row("Base perplexity", f"{base_result.perplexity:.4f}")
@@ -349,10 +377,12 @@ def evaluate_perplexity(model: str, text_file: str, base_model: str) -> None:
 @click.option("--model", required=True, help="Path or Hub id of the model to evaluate.")
 @click.option("--translations", default=None, help="JSONL file of {hypothesis, reference} pairs for BLEU/chrF++.")
 @click.option("--mcq", default=None, help="JSONL file of {question, choices, answer_index} for multiple-choice accuracy.")
-def evaluate_downstream(model: str, translations: str, mcq: str) -> None:
+@device_option
+def evaluate_downstream(model: str, translations: str, mcq: str, device: str) -> None:
     """Phase 5: downstream accuracy -- BLEU/chrF++ and/or multiple-choice accuracy."""
     from tok_adapt.evaluation.downstream import evaluate_multiple_choice, score_translations
 
+    resolved_device = _resolve_device(device)
     if not translations and not mcq:
         raise click.ClickException("Provide at least one of --translations or --mcq.")
 
@@ -371,7 +401,7 @@ def evaluate_downstream(model: str, translations: str, mcq: str) -> None:
     if mcq:
         questions = [json.loads(line) for line in Path(mcq).read_text(encoding="utf-8").splitlines() if line.strip()]
         with console.status("[bold green]Loading model..."):
-            eval_model, eval_tokenizer = load_model_and_tokenizer(model)
+            eval_model, eval_tokenizer = load_model_and_tokenizer(model, device=resolved_device)
         with console.status("[bold green]Scoring multiple-choice questions..."):
             result = evaluate_multiple_choice(eval_model, eval_tokenizer, questions)
         table.add_row("MCQ accuracy", f"{result.accuracy:.2%} ({result.num_correct}/{result.num_total})")
